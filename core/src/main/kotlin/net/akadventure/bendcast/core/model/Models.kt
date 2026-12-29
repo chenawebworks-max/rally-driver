@@ -1,0 +1,94 @@
+package net.akadventure.bendcast.core.model
+
+import net.akadventure.bendcast.core.geo.LatLon
+
+enum class TravelMode { ROAD, TRAIL }
+
+enum class Units { IMPERIAL, METRIC }
+
+enum class SeverityStyle { WORDS, RALLY }
+
+enum class CalloutTiming { EARLY, STANDARD, LATE }
+
+enum class AudioFocusMode { PAUSE, DUCK }
+
+enum class TrackKind { IMPORTED, RECORDED }
+
+data class GpsFix(
+    val lat: Double,
+    val lon: Double,
+    val speedMps: Double,
+    val bearingDeg: Double?,
+    val accuracyM: Double?,
+    val timeMs: Long,
+) {
+    val point: LatLon get() = LatLon(lat, lon)
+}
+
+data class SavedWaypoint(
+    val id: String,
+    val name: String,
+    val point: LatLon,
+)
+
+data class SavedTrack(
+    val id: String,
+    val name: String,
+    val kind: TrackKind,
+    val points: List<LatLon>,
+    val sourceFile: String? = null,
+)
+
+data class SavedLibrary(
+    val tracks: List<SavedTrack> = emptyList(),
+    val waypoints: List<SavedWaypoint> = emptyList(),
+)
+
+data class AlertToggles(
+    val corners: Boolean = true,
+    val surfaces: Boolean = true,
+    val bumps: Boolean = true,
+    val cameras: Boolean = true,
+    val gps: Boolean = true,
+    val waypoints: Boolean = true,
+)
+
+data class DriveSettings(
+    val mode: TravelMode = TravelMode.ROAD,
+    val units: Units = Units.IMPERIAL,
+    val severityStyle: SeverityStyle = SeverityStyle.WORDS,
+    val timing: CalloutTiming = CalloutTiming.STANDARD,
+    val alerts: AlertToggles = AlertToggles(),
+    val audioFocus: AudioFocusMode = AudioFocusMode.PAUSE,
+    val speechRate: Float = 1.0f,
+    val speechVolume: Float = 1.0f,
+    val voiceName: String? = null,
+)
+
+enum class CalloutKind {
+    CORNER, SURFACE, BUMP, CAMERA, GPS_LOST, GPS_RESTORED, WAYPOINT
+}
+
+data class SpokenCallout(
+    val id: String,
+    val kind: CalloutKind,
+    val text: String,
+    val distanceM: Double,
+    val staleAfterM: Double = 12.0,
+)
+
+data class DriveSnapshot(
+    val tracking: Boolean,
+    val mode: TravelMode,
+    val matched: Boolean,
+    val noKnownTrail: Boolean,
+    val followingName: String?,
+    val nextCallout: String?,
+    val distanceToNextM: Double?,
+    val speedMps: Double,
+    val speedLimitKph: Double?,
+    val status: String,
+    val roadName: String?,
+    val newCallouts: List<SpokenCallout>,
+    val gpsLost: Boolean,
+)

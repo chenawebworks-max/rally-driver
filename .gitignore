@@ -1,0 +1,14 @@
+.gradle/
+build/
+**/build/
+local.properties
+keystore.properties
+.idea/
+*.iml
+captures/
+.cxx/
+keystore/
+*.jks
+*.keystore
+.DS_Store
+sim-output/
