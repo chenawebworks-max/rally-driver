@@ -7,6 +7,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -31,6 +33,10 @@ class CalloutSpeaker(private val context: Context) {
     private var ready = false
     private var settings = DriveSettings()
     private var focusRequest: AudioFocusRequest? = null
+    private var focusHeld = false
+    private var activeUtterance: String? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val focusWatchdog = Runnable { releaseStuckSpeech() }
     private var generation = 0
     private var activeEngine: String? = null
     private var fallbackUsed = false
@@ -123,6 +129,7 @@ class CalloutSpeaker(private val context: Context) {
     }
 
     fun shutdown() {
+        main.removeCallbacks(focusWatchdog)
         tts?.stop()
         tts?.shutdown()
         tts = null
@@ -161,15 +168,11 @@ class CalloutSpeaker(private val context: Context) {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
-                queue.finished()
-                abandonFocus()
-                speakNext()
+                finishUtterance(utteranceId)
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                queue.finished()
-                abandonFocus()
-                speakNext()
+                finishUtterance(utteranceId)
             }
         })
         applyVoice()
@@ -227,10 +230,18 @@ class CalloutSpeaker(private val context: Context) {
         requestFocus()
         val params = Bundle()
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, settings.speechVolume.coerceIn(0f, 1f))
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+        activeUtterance = id
+        val spoken = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+        if (spoken == TextToSpeech.ERROR) {
+            finishUtterance(id)
+            return
+        }
+        main.removeCallbacks(focusWatchdog)
+        main.postDelayed(focusWatchdog, 12_000)
     }
 
     private fun requestFocus() {
+        abandonFocus()
         val gain = if (settings.audioFocus == AudioFocusMode.DUCK) {
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
         } else {
@@ -238,14 +249,57 @@ class CalloutSpeaker(private val context: Context) {
         }
         val request = AudioFocusRequest.Builder(gain)
             .setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener { }
+            .setAcceptsDelayedFocusGain(false)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener({ change -> onFocusChange(change) }, main)
             .build()
         focusRequest = request
-        audioManager.requestAudioFocus(request)
+        val result = audioManager.requestAudioFocus(request)
+        focusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        // If Maps or another app refuses focus, still speak the callout and do not hold music paused.
+    }
+
+    private fun onFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            -> {
+                focusHeld = false
+                tts?.stop()
+                finishUtterance(activeUtterance)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Unit
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (queue.peekSpeaking() == null) abandonFocus()
+            }
+        }
+    }
+
+    private fun finishUtterance(utteranceId: String?) {
+        if (utteranceId != null && activeUtterance != null && utteranceId != activeUtterance) return
+        if (activeUtterance == null && queue.peekSpeaking() == null) {
+            abandonFocus()
+            return
+        }
+        activeUtterance = null
+        main.removeCallbacks(focusWatchdog)
+        queue.finished()
+        abandonFocus()
+        speakNext()
+    }
+
+    private fun releaseStuckSpeech() {
+        if (queue.peekSpeaking() == null) {
+            abandonFocus()
+            return
+        }
+        tts?.stop()
+        finishUtterance(activeUtterance)
     }
 
     private fun abandonFocus() {
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         focusRequest = null
+        focusHeld = false
     }
 }

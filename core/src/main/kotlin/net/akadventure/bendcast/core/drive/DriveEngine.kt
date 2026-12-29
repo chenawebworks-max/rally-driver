@@ -106,9 +106,6 @@ class DriveEngine(
         if (!tracking) return idleSnapshot("Stopped")
 
         val callouts = mutableListOf<SpokenCallout>()
-        if (gpsLost && settings.alerts.gps) {
-            callouts += SpokenCallout("gps-restored-${fix.timeMs}", CalloutKind.GPS_RESTORED, "GPS signal restored", 0.0)
-        }
         gpsLost = false
 
         val profile = DetectionProfile.forMode(settings.mode)

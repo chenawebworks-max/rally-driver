@@ -47,7 +47,7 @@ fun CueGlyph(
             if (followingDirection != null && followingSeverity != null) {
                 TurnArrow(followingDirection, followingSeverity, 112.dp, Color(0xFFF4F1EA))
             }
-        } else if (kind != CalloutKind.CORNER && kind != CalloutKind.GPS_LOST && kind != CalloutKind.GPS_RESTORED) {
+        } else if (kind != CalloutKind.CORNER && kind != CalloutKind.GPS_LOST) {
             HazardMark(kind, 96.dp)
         }
     }

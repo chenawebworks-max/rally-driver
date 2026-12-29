@@ -67,7 +67,7 @@ class UpdateInstaller(private val context: Context) {
             connectTimeout = 12_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "RallyDriver/1.1.2 (Android; net.akadventure.bendcast)")
+            setRequestProperty("User-Agent", "RallyDriver/1.1.3 (Android; net.akadventure.bendcast)")
         }
         try {
             val code = conn.responseCode

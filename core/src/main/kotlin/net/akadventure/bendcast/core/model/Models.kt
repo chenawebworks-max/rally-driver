@@ -68,7 +68,7 @@ data class DriveSettings(
 )
 
 enum class CalloutKind {
-    CORNER, SURFACE, BUMP, CAMERA, GPS_LOST, GPS_RESTORED, WAYPOINT
+    CORNER, SURFACE, BUMP, CAMERA, GPS_LOST, WAYPOINT
 }
 
 data class SpokenCallout(

@@ -37,6 +37,7 @@ class DriveService : Service(), LocationListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastFetchMs = 0L
     private var lastFixMs = 0L
+    private val gpsWatchdog = net.akadventure.bendcast.core.drive.GpsWatchdog()
     private var recording = false
     private val recorded = mutableListOf<GpsFix>()
     private var lastNetworkLat = Double.NaN
@@ -44,7 +45,9 @@ class DriveService : Service(), LocationListener {
 
     private val gpsWatch = object : Runnable {
         override fun run() {
-            if (lastFixMs > 0 && System.currentTimeMillis() - lastFixMs > 8_000) {
+            val now = System.currentTimeMillis()
+            if (gpsWatchdog.shouldAnnounceLost(now)) {
+                gpsWatchdog.markLostAnnounced()
                 publish(engine.onGpsLost())
             }
             main.postDelayed(this, 2_000)
@@ -115,6 +118,7 @@ class DriveService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         lastFixMs = System.currentTimeMillis()
+        gpsWatchdog.onFix(lastFixMs)
         val speed = if (location.hasSpeed()) location.speed.toDouble() else 0.0
         val bearing = if (location.hasBearing()) location.bearing.toDouble() else null
         val accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else null
@@ -130,7 +134,7 @@ class DriveService : Service(), LocationListener {
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
     override fun onProviderEnabled(provider: String) = Unit
     override fun onProviderDisabled(provider: String) {
-        publish(engine.onGpsLost())
+        // A provider toggle is not itself a sustained loss. The watchdog decides.
     }
 
     private fun startTracking() {
@@ -144,11 +148,28 @@ class DriveService : Service(), LocationListener {
         engine.updateLibrary((application as BendcastApp).store.loadLibrary())
         engine.start()
         acquireWakeLock()
-        lastFixMs = System.currentTimeMillis()
+        lastFixMs = 0L
+        gpsWatchdog.reset()
         try {
             locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this, Looper.getMainLooper())
         } catch (_: SecurityException) {
-            publish(engine.onGpsLost())
+            publish(
+                DriveSnapshot(
+                    tracking = true,
+                    mode = TravelMode.ROAD,
+                    matched = false,
+                    noKnownTrail = false,
+                    followingName = null,
+                    nextCallout = null,
+                    distanceToNextM = null,
+                    speedMps = 0.0,
+                    speedLimitKph = null,
+                    status = "Location permission needed",
+                    roadName = null,
+                    newCallouts = emptyList(),
+                    gpsLost = false,
+                ),
+            )
         }
         main.removeCallbacks(gpsWatch)
         main.postDelayed(gpsWatch, 2_000)
@@ -159,6 +180,7 @@ class DriveService : Service(), LocationListener {
         main.removeCallbacks(gpsWatch)
         runCatching { locations.removeUpdates(this) }
         engine.stop()
+        gpsWatchdog.reset()
         wakeLock?.let { if (it.isHeld) it.release() }
         DriveBus.tracking = false
         stopForeground(STOP_FOREGROUND_REMOVE)

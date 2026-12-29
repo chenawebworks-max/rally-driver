@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var previewSpeaker: CalloutSpeaker
     private var importMessage by mutableStateOf<String?>(null)
     private var libraryTick by mutableStateOf(0)
+    private var pendingImport by mutableStateOf<Uri?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -78,7 +81,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         previewSpeaker = CalloutSpeaker(this)
         previewSpeaker.applySettings((application as BendcastApp).store.loadSettings())
-        handleIncoming(intent)
+        if (LaunchGate.acknowledged || DriveBus.tracking) {
+            if (DriveBus.tracking) LaunchGate.acknowledged = true
+            handleIncoming(intent)
+        } else {
+            pendingImport = incomingUri(intent)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF101418), primary = Color(0xFFF0B429))) {
                 BendcastRoot()
@@ -88,7 +96,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncoming(intent)
+        if (LaunchGate.acknowledged || DriveBus.tracking) {
+            handleIncoming(intent)
+        } else {
+            pendingImport = incomingUri(intent) ?: pendingImport
+        }
     }
 
     override fun onDestroy() {
@@ -107,6 +119,21 @@ class MainActivity : ComponentActivity() {
         var updateStatus by remember { mutableStateOf<String?>(null) }
         var pendingUpdate by remember { mutableStateOf<net.akadventure.bendcast.core.update.UpdateManifest?>(null) }
         var voiceTick by remember { mutableStateOf(0) }
+        var acknowledged by remember { mutableStateOf(LaunchGate.acknowledged || DriveBus.tracking) }
+
+        if (!acknowledged) {
+            AcknowledgmentScreen(
+                onContinue = {
+                    LaunchGate.acknowledged = true
+                    acknowledged = true
+                    pendingImport?.let { uri ->
+                        pendingImport = null
+                        importUri(uri)
+                    }
+                },
+            )
+            return
+        }
 
         DisposableEffect(previewSpeaker) {
             previewSpeaker.onReady = {
@@ -195,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     downloadable = previewSpeaker.downloadableVoices(),
                     currentVoiceLabel = previewSpeaker.currentVoiceLabel(),
                     voicesReady = voiceTick > 0 || previewSpeaker.voiceChoices().isNotEmpty(),
-                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.2",
+                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.3",
                     updateStatus = updateStatus,
                     onChange = {
                         settings = it
@@ -336,16 +363,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncoming(intent: Intent?) {
-        if (intent == null) return
-        val uri = when (intent.action) {
+        val uri = incomingUri(intent) ?: return
+        importUri(uri)
+    }
+
+    private fun incomingUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             }
             else -> null
-        } ?: return
-        importUri(uri)
+        }
     }
 
     private fun importUri(uri: Uri) {
@@ -389,6 +420,50 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(send, "Export GPX"))
+    }
+}
+
+internal object LaunchGate {
+    @Volatile
+    var acknowledged: Boolean = false
+}
+
+@Composable
+internal fun AcknowledgmentScreen(onContinue: () -> Unit) {
+    var agreed by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF101418))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Rally Driver", color = Color(0xFFF0B429), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "This app gives spoken road and trail cues. You remain responsible for driving.",
+            color = Color(0xFFF4F1EA),
+            fontSize = 18.sp,
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = agreed, onCheckedChange = { agreed = it })
+            Text("I agree to obey all traffic laws.", color = Color(0xFFF4F1EA), fontSize = 18.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onContinue,
+            enabled = agreed,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFF0B429),
+                contentColor = Color(0xFF101418),
+                disabledContainerColor = Color(0xFF3A4148),
+                disabledContentColor = Color(0xFF9AA3AD),
+            ),
+        ) {
+            Text("Continue", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

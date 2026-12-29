@@ -107,15 +107,18 @@ class DriveEngineTest {
     }
 
     @Test
-    fun gpsLostAndRestoredAreAnnounced() {
+    fun gpsLostIsAnnouncedOnceAndRestoreIsSilent() {
         val engine = DriveEngine()
         engine.start()
         val lost = engine.onGpsLost()
         assertEquals("GPS signal lost", lost.newCallouts.single().text)
+        val again = engine.onGpsLost()
+        assertTrue(again.newCallouts.none { it.text.contains("GPS") })
         val pts = line(origin, 90.0, 80.0)
         engine.updateNetwork(networkOf(way(1, pts, mapOf("highway" to "residential"))))
         val restored = engine.onLocation(fix(pts.first(), 10.0, 90.0))
-        assertTrue(restored.newCallouts.any { it.text == "GPS signal restored" })
+        assertTrue(restored.newCallouts.none { it.text.contains("restored", ignoreCase = true) })
+        assertTrue(restored.newCallouts.none { it.kind == net.akadventure.bendcast.core.model.CalloutKind.GPS_LOST })
     }
 
     @Test
