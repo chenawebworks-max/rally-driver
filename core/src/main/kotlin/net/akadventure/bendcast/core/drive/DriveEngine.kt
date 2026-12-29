@@ -379,6 +379,10 @@ object UnitsFormat {
 
     fun speedLimit(kph: Double?, units: Units): String {
         if (kph == null) return "—"
-        return if (units == Units.IMPERIAL) "${(kph / 1.609344).toInt()} mph" else "${kph.toInt()} km/h"
+        return if (units == Units.IMPERIAL) {
+            "${kotlin.math.round(kph / 1.609344).toInt()} mph"
+        } else {
+            "${kotlin.math.round(kph).toInt()} km/h"
+        }
     }
 }

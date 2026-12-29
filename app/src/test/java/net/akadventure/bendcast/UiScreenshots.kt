@@ -47,7 +47,7 @@ class UiScreenshots {
                         nextCallout = "left hairpin into right tight",
                         distanceToNextM = 143.0,
                         speedMps = 20.0,
-                        speedLimitKph = 88.5,
+                        speedLimitKph = 55.0 * 1.609344,
                         status = "Chena Hot Springs Road",
                         roadName = "Chena Hot Springs Road",
                         newCallouts = emptyList(),
@@ -65,6 +65,15 @@ class UiScreenshots {
                     onRecordStart = {},
                     onRecordStop = {},
                 )
+            }
+        }
+    }
+
+    @Test
+    fun arrowSet() {
+        paparazzi.snapshot(name = "arrows") {
+            Frame {
+                net.akadventure.bendcast.ui.ArrowSetPreview()
             }
         }
     }

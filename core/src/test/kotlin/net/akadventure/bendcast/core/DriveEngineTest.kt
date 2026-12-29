@@ -24,6 +24,14 @@ class DriveEngineTest {
     private val origin = LatLon(64.8400, -147.7200)
 
     @Test
+    fun postedMphLimitDisplaysAsWholeMph() {
+        val kph = net.akadventure.bendcast.core.osm.SpeedLimit.parseKph("55 mph")
+        assertEquals("55 mph", net.akadventure.bendcast.core.drive.UnitsFormat.speedLimit(kph, net.akadventure.bendcast.core.model.Units.IMPERIAL))
+        assertEquals("55 mph", net.akadventure.bendcast.core.drive.UnitsFormat.speedLimit(88.5, net.akadventure.bendcast.core.model.Units.IMPERIAL))
+        assertEquals("50 km/h", net.akadventure.bendcast.core.drive.UnitsFormat.speedLimit(50.0, net.akadventure.bendcast.core.model.Units.METRIC))
+    }
+
+    @Test
     fun leadDistanceScalesWithSpeed() {
         val engine = DriveEngine(DriveSettings(timing = CalloutTiming.STANDARD))
         val slow = engine.leadDistanceM(8.0)

@@ -67,7 +67,7 @@ class UpdateInstaller(private val context: Context) {
             connectTimeout = 12_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Bendcast/1.1.0 (Android; net.akadventure.bendcast)")
+            setRequestProperty("User-Agent", "Bendcast/1.1.1 (Android; net.akadventure.bendcast)")
         }
         try {
             val code = conn.responseCode

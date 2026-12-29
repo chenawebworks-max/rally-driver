@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
                     downloadable = previewSpeaker.downloadableVoices(),
                     currentVoiceLabel = previewSpeaker.currentVoiceLabel(),
                     voicesReady = voiceTick > 0 || previewSpeaker.voiceChoices().isNotEmpty(),
-                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.0",
+                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.1",
                     updateStatus = updateStatus,
                     onChange = {
                         settings = it

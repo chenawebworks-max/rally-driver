@@ -108,6 +108,7 @@ object SpeedLimit {
         val mph = text.endsWith("mph")
         val number = text.replace("mph", "").replace("km/h", "").replace("kph", "").trim()
             .toDoubleOrNull() ?: return null
+        // Keep the posted value exact so 55 mph does not become 54 after display rounding.
         return if (mph) number * 1.609344 else number
     }
 }
