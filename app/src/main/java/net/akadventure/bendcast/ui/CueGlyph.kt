@@ -36,18 +36,22 @@ fun CueGlyph(
     severity: Int?,
     followingDirection: String?,
     followingSeverity: Int?,
+    straightAhead: Boolean = false,
 ) {
-    if (kind == null) return
+    val straightManeuver = kind == CalloutKind.TURN && direction == "straight"
+    if (kind == null && !straightAhead) return
     Row(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        if ((kind == CalloutKind.CORNER || kind == CalloutKind.TURN) && direction != null && severity != null) {
+        if (straightAhead || straightManeuver) {
+            StraightArrow(156.dp, Color(0xFFF0B429))
+        } else if ((kind == CalloutKind.CORNER || kind == CalloutKind.TURN) && direction != null && severity != null) {
             TurnArrow(direction, severity, 156.dp, Color(0xFFF0B429))
             if (followingDirection != null && followingSeverity != null) {
                 TurnArrow(followingDirection, followingSeverity, 112.dp, Color(0xFFF4F1EA))
             }
-        } else if (kind != CalloutKind.CORNER && kind != CalloutKind.TURN && kind != CalloutKind.GPS_LOST) {
+        } else if (kind != null && kind != CalloutKind.CORNER && kind != CalloutKind.TURN && kind != CalloutKind.GPS_LOST) {
             HazardMark(kind, 96.dp)
         }
     }
@@ -82,7 +86,14 @@ fun ArrowSetPreview() {
 @Composable
 private fun TurnArrow(direction: String, severity: Int, size: Dp, color: Color) {
     Canvas(Modifier.size(size)) {
-        drawNavigationArrow(direction == "left", severity, color)
+        if (direction == "straight") drawStraightArrow(color) else drawNavigationArrow(direction == "left", severity, color)
+    }
+}
+
+@Composable
+private fun StraightArrow(size: Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        drawStraightArrow(color)
     }
 }
 
@@ -93,6 +104,18 @@ internal fun turnAngleDeg(severity: Int): Float = when (severity.coerceIn(1, 6))
     3 -> 90f
     2 -> 125f
     else -> 180f
+}
+
+private fun DrawScope.drawStraightArrow(color: Color) {
+    val center = listOf(Offset(0f, 0f), Offset(0f, -1.45f))
+    val outline = arrowOutline(center, shaft = 0.16f, headLength = 0.34f, headWidth = 0.46f)
+    val fitted = fitToCanvas(outline, size.width, size.height, pad = size.minDimension * 0.08f)
+    val path = Path().apply {
+        moveTo(fitted.first().x, fitted.first().y)
+        for (i in 1 until fitted.size) lineTo(fitted[i].x, fitted[i].y)
+        close()
+    }
+    drawPath(path, color)
 }
 
 private fun DrawScope.drawNavigationArrow(left: Boolean, severity: Int, color: Color) {

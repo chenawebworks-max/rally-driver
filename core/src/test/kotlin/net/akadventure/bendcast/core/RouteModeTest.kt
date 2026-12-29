@@ -138,6 +138,26 @@ class RouteModeTest {
         val route = OsrmParser.parse(json, "Van Horn Road")
         assertEquals(2, route.maneuvers.size)
         assertEquals("Turn right onto Lathrop Street", route.maneuvers[0].instruction)
+        val continued = OsrmParser.parse(
+            """
+            {
+              "code": "Ok",
+              "routes": [{
+                "geometry": {"coordinates": [[-147.75108, 64.82019], [-147.74470, 64.82010], [-147.74465, 64.81295]]},
+                "legs": [{
+                  "steps": [
+                    {"name": "30th Avenue", "distance": 300, "maneuver": {"type": "depart", "location": [-147.75108, 64.82019]}},
+                    {"name": "Lathrop Street", "distance": 800, "maneuver": {"type": "continue", "modifier": "straight", "location": [-147.74470, 64.82010]}},
+                    {"name": "Van Horn Road", "distance": 0, "maneuver": {"type": "arrive", "location": [-147.74465, 64.81295]}}
+                  ]
+                }]
+              }]
+            }
+            """.trimIndent(),
+            "Van Horn Road",
+        )
+        assertEquals("straight", continued.maneuvers[0].direction)
+        assertEquals("Continue onto Lathrop Street", continued.maneuvers[0].instruction)
         assertEquals("right", route.maneuvers[0].direction)
         assertTrue(route.maneuvers[1].arrive)
         val progress = RouteGuide.progress(route, LatLon(64.82019, -147.75108))

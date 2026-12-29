@@ -70,6 +70,38 @@ class UiScreenshots {
     }
 
     @Test
+    fun straightScreen() {
+        paparazzi.snapshot(name = "straight") {
+            Frame {
+                DriveScreen(
+                    snapshot = DriveSnapshot(
+                        tracking = true,
+                        mode = TravelMode.ROAD,
+                        matched = true,
+                        noKnownTrail = false,
+                        followingName = null,
+                        nextCallout = "Road ahead is straight",
+                        distanceToNextM = 700.0,
+                        speedMps = 9.4,
+                        speedLimitKph = 30.0 * 1.609344,
+                        status = "30th Avenue",
+                        roadName = "30th Avenue",
+                        newCallouts = emptyList(),
+                        gpsLost = false,
+                        straightAhead = true,
+                    ),
+                    settings = DriveSettings(),
+                    tracking = true,
+                    onMode = {},
+                    onStartStop = {},
+                    onRecordStart = {},
+                    onRecordStop = {},
+                )
+            }
+        }
+    }
+
+    @Test
     fun arrowSet() {
         paparazzi.snapshot(name = "arrows") {
             Frame {

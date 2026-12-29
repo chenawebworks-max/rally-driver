@@ -62,8 +62,7 @@ object OsrmParser {
     private fun keep(type: String, modifier: String): Boolean {
         if (type == "depart" || type == "notification") return false
         if (type == "arrive") return true
-        if (type == "continue" && (modifier.isBlank() || modifier == "straight")) return false
-        if (type == "new name" && (modifier.isBlank() || modifier == "straight")) return false
+        if (type == "continue" || type == "new name") return true
         return type in setOf(
             "turn", "end of road", "fork", "merge", "on ramp", "off ramp",
             "roundabout", "rotary", "roundabout turn", "exit roundabout",

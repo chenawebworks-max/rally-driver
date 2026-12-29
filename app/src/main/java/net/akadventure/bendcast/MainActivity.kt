@@ -723,6 +723,7 @@ internal fun DriveScreen(
                 severity = snapshot?.nextSeverity,
                 followingDirection = snapshot?.followingDirection,
                 followingSeverity = snapshot?.followingSeverity,
+                straightAhead = snapshot?.straightAhead == true,
             )
             Spacer(Modifier.height(8.dp))
         }
