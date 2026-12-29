@@ -155,11 +155,13 @@ class DriveEngine(
         val lead = leadDistanceM(lastSpeedMps, profile)
         var nextText: String? = null
         var nextDist: Double? = null
+        var nextEvent: PendingEvent? = null
 
         for (event in events) {
             if (nextText == null && event.distanceM > 4.0) {
                 nextText = event.text
                 nextDist = event.distanceM
+                nextEvent = event
             }
             val suppressM = if (settings.mode == TravelMode.TRAIL) 28.0 else 140.0
             val alreadyNear = event.place != null && announcedPlaces.any { Geo.distanceM(it, event.place) < suppressM }
@@ -182,11 +184,13 @@ class DriveEngine(
                     if (nextText == null || dist < (nextDist ?: Double.MAX_VALUE)) {
                         nextText = text
                         nextDist = dist
+                        nextEvent = PendingEvent(id, CalloutKind.WAYPOINT, text, dist)
                     }
                 } else if (dist <= lead * 1.6 && (nextDist == null || dist < nextDist!!)) {
                     if (nextText == null) {
                         nextText = wpt.name
                         nextDist = dist
+                        nextEvent = PendingEvent(id, CalloutKind.WAYPOINT, wpt.name, dist)
                     }
                 }
             }
@@ -207,6 +211,11 @@ class DriveEngine(
             roadName = ahead.roadName,
             newCallouts = callouts,
             gpsLost = false,
+            nextKind = nextEvent?.kind,
+            nextDirection = nextEvent?.direction,
+            nextSeverity = nextEvent?.severity,
+            followingDirection = nextEvent?.followingDirection,
+            followingSeverity = nextEvent?.followingSeverity,
         )
     }
 
@@ -234,7 +243,17 @@ class DriveEngine(
                 val linked = if (corner.linkedToNext) corners.getOrNull(index + 1) else null
                 if (linked != null) skipNext = true
                 val text = CornerDetector.describe(corner, settings.severityStyle, linked)
-                events += PendingEvent(corner.id, CalloutKind.CORNER, text, corner.startDistanceM, corner.apex)
+                events += PendingEvent(
+                    id = corner.id,
+                    kind = CalloutKind.CORNER,
+                    text = text,
+                    distanceM = corner.startDistanceM,
+                    place = corner.apex,
+                    direction = corner.direction,
+                    severity = corner.severity,
+                    followingDirection = linked?.direction,
+                    followingSeverity = linked?.severity,
+                )
             }
         }
         if (settings.alerts.surfaces && settings.mode == TravelMode.ROAD) {
@@ -333,6 +352,10 @@ class DriveEngine(
         val text: String,
         val distanceM: Double,
         val place: LatLon? = null,
+        val direction: String? = null,
+        val severity: Int? = null,
+        val followingDirection: String? = null,
+        val followingSeverity: Int? = null,
     )
 }
 

@@ -13,6 +13,8 @@ Package: `net.akadventure.bendcast`
 - Voice, rate, and volume controls
 - GPX, KML, and KMZ import, including multi-track onX exports
 - Ride recording, GPX export, and reuse of saved rides
+- Glanceable turn arrows and hazard marks on the drive screen
+- Update checks against https://akadventure.net/apps/bendcast/latest.json
 
 Map data © OpenStreetMap contributors.
 
@@ -41,3 +43,5 @@ Environment variables, used when `keystore.properties` is missing:
 ```
 
 The signed APK is written to `app/build/outputs/apk/release/`.
+
+Host `latest.json` and the APK over HTTPS. The manifest fields are `versionCode`, `versionName`, `apkUrl`, `sha256`, and `notes`.

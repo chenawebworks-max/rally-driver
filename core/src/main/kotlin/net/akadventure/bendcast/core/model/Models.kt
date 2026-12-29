@@ -91,4 +91,9 @@ data class DriveSnapshot(
     val roadName: String?,
     val newCallouts: List<SpokenCallout>,
     val gpsLost: Boolean,
+    val nextKind: CalloutKind? = null,
+    val nextDirection: String? = null,
+    val nextSeverity: Int? = null,
+    val followingDirection: String? = null,
+    val followingSeverity: Int? = null,
 )

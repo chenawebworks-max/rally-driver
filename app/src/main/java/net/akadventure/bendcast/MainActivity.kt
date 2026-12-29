@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
         var library by remember { mutableStateOf(store.loadLibrary()) }
         var snapshot by remember { mutableStateOf(DriveBus.snapshot) }
         var tracking by remember { mutableStateOf(DriveBus.tracking) }
+        var updateStatus by remember { mutableStateOf<String?>(null) }
+        var pendingUpdate by remember { mutableStateOf<net.akadventure.bendcast.core.update.UpdateManifest?>(null) }
 
         DisposableEffect(Unit) {
             val listener: (DriveSnapshot) -> Unit = { snap ->
@@ -115,6 +117,13 @@ class MainActivity : ComponentActivity() {
 
         libraryTick
         library = store.loadLibrary()
+
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            checkForUpdates(manual = false) { status, manifest ->
+                updateStatus = status
+                pendingUpdate = manifest
+            }
+        }
 
         Column(
             Modifier
@@ -164,6 +173,8 @@ class MainActivity : ComponentActivity() {
                 "settings" -> SettingsScreen(
                     settings = settings,
                     voices = previewSpeaker.voices().map { it.name },
+                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.0",
+                    updateStatus = updateStatus,
                     onChange = {
                         settings = it
                         store.saveSettings(it)
@@ -171,6 +182,14 @@ class MainActivity : ComponentActivity() {
                         reloadService()
                     },
                     onPreview = { previewSpeaker.preview() },
+                    onCheckUpdates = {
+                        checkForUpdates(manual = true) { status, manifest ->
+                            updateStatus = status
+                            pendingUpdate = manifest
+                        }
+                    },
+                    onInstallUpdate = { pendingUpdate?.let { installUpdate(it) { msg -> updateStatus = msg } } },
+                    updateReady = pendingUpdate != null && !tracking,
                 )
                 else -> DriveScreen(
                     snapshot = snapshot,
@@ -198,6 +217,65 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun checkForUpdates(
+        manual: Boolean,
+        onResult: (String?, net.akadventure.bendcast.core.update.UpdateManifest?) -> Unit,
+    ) {
+        Thread {
+            val result = runCatching {
+                val installer = net.akadventure.bendcast.update.UpdateInstaller(this)
+                val manifest = installer.fetchManifest()
+                val info = packageManager.getPackageInfo(packageName, 0)
+                val local = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+                manifest to local
+            }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { (manifest, local) ->
+                        val newer = net.akadventure.bendcast.core.update.UpdateLogic.isNewer(manifest, local)
+                        when {
+                            !newer -> onResult(if (manual) "Bendcast is up to date." else null, null)
+                            DriveBus.tracking -> onResult("Update ${manifest.versionName} is available after this drive.", manifest)
+                            else -> onResult("Update ${manifest.versionName} is available. ${manifest.notes}".trim(), manifest)
+                        }
+                    },
+                    onFailure = {
+                        onResult(if (manual) "Could not check for updates." else null, null)
+                    },
+                )
+            }
+        }.start()
+    }
+
+    private fun installUpdate(
+        manifest: net.akadventure.bendcast.core.update.UpdateManifest,
+        onStatus: (String) -> Unit,
+    ) {
+        if (DriveBus.tracking) {
+            onStatus("Stop the drive before installing an update.")
+            return
+        }
+        val installer = net.akadventure.bendcast.update.UpdateInstaller(this)
+        if (!installer.canInstall()) {
+            onStatus("Allow Bendcast to install updates, then tap Install update again.")
+            startActivity(installer.unknownSourcesIntent())
+            return
+        }
+        onStatus("Downloading update…")
+        Thread {
+            val result = runCatching { installer.downloadAndVerify(manifest) }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { apk ->
+                        onStatus("Opening the installer…")
+                        startActivity(installer.installIntent(apk))
+                    },
+                    onFailure = { onStatus(it.message ?: "Update failed.") },
+                )
+            }
+        }.start()
     }
 
     private fun requestAndStart() {
@@ -325,6 +403,16 @@ internal fun DriveScreen(
             FilterChip(selected = settings.mode == TravelMode.TRAIL, onClick = { onMode(TravelMode.TRAIL) }, label = { Text("Trail") })
         }
         Spacer(Modifier.height(16.dp))
+        if (!noTrail) {
+            net.akadventure.bendcast.ui.CueGlyph(
+                kind = snapshot?.nextKind,
+                direction = snapshot?.nextDirection,
+                severity = snapshot?.nextSeverity,
+                followingDirection = snapshot?.followingDirection,
+                followingSeverity = snapshot?.followingSeverity,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Text(
             if (noTrail) "No known trail" else next,
             color = if (noTrail) Color(0xFFFF6B4A) else Color(0xFFF4F1EA),
@@ -440,10 +528,25 @@ internal fun LibraryScreen(
 internal fun SettingsScreen(
     settings: DriveSettings,
     voices: List<String>,
+    versionName: String,
+    updateStatus: String?,
     onChange: (DriveSettings) -> Unit,
     onPreview: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    updateReady: Boolean,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Updates", color = Color(0xFFF4F1EA), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Version $versionName", color = Color(0xFFD5Dbe3), fontSize = 18.sp)
+        updateStatus?.let { Text(it, color = Color(0xFFF0B429), fontSize = 16.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onCheckUpdates) { Text("Check for updates") }
+            if (updateReady) {
+                Button(onClick = onInstallUpdate) { Text("Install update") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Text("Voice", color = Color(0xFFF4F1EA), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(settings.voiceName ?: "Phone default voice", color = Color(0xFFD5Dbe3))
         voices.take(12).forEach { name ->
