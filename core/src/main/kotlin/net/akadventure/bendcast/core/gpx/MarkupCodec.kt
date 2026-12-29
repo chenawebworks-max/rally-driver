@@ -132,7 +132,7 @@ object MarkupCodec {
     fun exportGpx(track: SavedTrack): String {
         val sb = StringBuilder()
         sb.appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-        sb.appendLine("""<gpx version="1.1" creator="Bendcast" xmlns="http://www.topografix.com/GPX/1/1">""")
+        sb.appendLine("""<gpx version="1.1" creator="Rally Driver" xmlns="http://www.topografix.com/GPX/1/1">""")
         sb.appendLine("  <trk>")
         sb.appendLine("    <name>${escape(track.name)}</name>")
         sb.appendLine("    <trkseg>")

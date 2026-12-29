@@ -30,7 +30,7 @@ class UpdateInstaller(private val context: Context) {
         val archive = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
         if (!UpdateLogic.isSameApp(archive?.packageName)) {
             apk.delete()
-            throw IllegalStateException("Downloaded file is not Bendcast")
+            throw IllegalStateException("Downloaded file is not Rally Driver")
         }
         return apk
     }
@@ -67,7 +67,7 @@ class UpdateInstaller(private val context: Context) {
             connectTimeout = 12_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Bendcast/1.1.1 (Android; net.akadventure.bendcast)")
+            setRequestProperty("User-Agent", "RallyDriver/1.1.2 (Android; net.akadventure.bendcast)")
         }
         try {
             val code = conn.responseCode

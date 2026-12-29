@@ -134,7 +134,7 @@ class DriveService : Service(), LocationListener {
     }
 
     private fun startTracking() {
-        val notification = notification("Bendcast is watching the road ahead")
+        val notification = notification("Rally Driver is watching the road ahead")
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } else {
@@ -205,7 +205,7 @@ class DriveService : Service(), LocationListener {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Bendcast")
+            .setContentTitle("Rally Driver")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

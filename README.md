@@ -1,6 +1,6 @@
-# Bendcast
+# Rally Driver
 
-Bendcast is an Android phone app that speaks upcoming corners and mapped road hazards while you drive or ride. It is a regular phone app for sideloading, not an Android Auto app.
+Rally Driver is an Android phone app that speaks upcoming corners and mapped road hazards while you drive or ride. It is a regular phone app for sideloading, not an Android Auto app.
 
 Package: `net.akadventure.bendcast`
 

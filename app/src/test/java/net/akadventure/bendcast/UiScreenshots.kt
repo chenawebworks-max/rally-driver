@@ -115,7 +115,7 @@ private fun Frame(content: @Composable () -> Unit) {
                 .background(Color(0xFF101418))
                 .padding(16.dp),
         ) {
-            Text("Bendcast", color = Color(0xFFF0B429), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Rally Driver", color = Color(0xFFF0B429), fontSize = 28.sp, fontWeight = FontWeight.Bold)
             content()
         }
     }

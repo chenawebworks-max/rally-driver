@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
                 .padding(16.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Bendcast", color = Color(0xFFF0B429), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Rally Driver", color = Color(0xFFF0B429), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(if (tracking) "LIVE" else "IDLE", color = Color(0xFFF4F1EA), fontSize = 18.sp)
             }
             Spacer(Modifier.height(8.dp))
@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
                     downloadable = previewSpeaker.downloadableVoices(),
                     currentVoiceLabel = previewSpeaker.currentVoiceLabel(),
                     voicesReady = voiceTick > 0 || previewSpeaker.voiceChoices().isNotEmpty(),
-                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.1",
+                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.2",
                     updateStatus = updateStatus,
                     onChange = {
                         settings = it
@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
                     onSuccess = { (manifest, local) ->
                         val newer = net.akadventure.bendcast.core.update.UpdateLogic.isNewer(manifest, local)
                         when {
-                            !newer -> onResult(if (manual) "Bendcast is up to date." else null, null)
+                            !newer -> onResult(if (manual) "Rally Driver is up to date." else null, null)
                             DriveBus.tracking -> onResult("Update ${manifest.versionName} is available after this drive.", manifest)
                             else -> onResult("Update ${manifest.versionName} is available. ${manifest.notes}".trim(), manifest)
                         }
@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
         }
         val installer = net.akadventure.bendcast.update.UpdateInstaller(this)
         if (!installer.canInstall()) {
-            onStatus("Allow Bendcast to install updates, then tap Install update again.")
+            onStatus("Allow Rally Driver to install updates, then tap Install update again.")
             startActivity(installer.unknownSourcesIntent())
             return
         }
@@ -515,7 +515,7 @@ internal fun LibraryScreen(
         Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("Import GPX, KML, or KMZ") }
         Spacer(Modifier.height(8.dp))
         Text(
-            "From onX Offroad, open My Content, tap Select, choose tracks and waypoints, then Export. onX saves a GPX. Open that file with Bendcast, or import it here. The onX web map can export GPX or KML. Shapes are skipped.",
+            "From onX Offroad, open My Content, tap Select, choose tracks and waypoints, then Export. onX saves a GPX. Open that file with Rally Driver, or import it here. The onX web map can export GPX or KML. Shapes are skipped.",
             color = Color(0xFFD5Dbe3),
             fontSize = 15.sp,
         )
