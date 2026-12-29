@@ -62,7 +62,9 @@ data class DriveSettings(
     val audioFocus: AudioFocusMode = AudioFocusMode.PAUSE,
     val speechRate: Float = 1.0f,
     val speechVolume: Float = 1.0f,
+    val speechPitch: Float = 1.0f,
     val voiceName: String? = null,
+    val ttsEngine: String? = null,
 )
 
 enum class CalloutKind {

@@ -29,6 +29,11 @@ class AppStore(context: Context) {
 
     @Synchronized
     fun loadSettings(): DriveSettings {
+        val migrated = net.akadventure.bendcast.core.voice.VoiceCatalog.migrateVoice(
+            engineKeyPresent = prefs.contains("ttsEngine"),
+            storedEngine = prefs.getString("ttsEngine", null),
+            storedVoice = prefs.getString("voice", null),
+        )
         return DriveSettings(
             mode = enumValue(prefs.getString("mode", TravelMode.ROAD.name), TravelMode.ROAD),
             units = enumValue(prefs.getString("units", Units.IMPERIAL.name), Units.IMPERIAL),
@@ -45,7 +50,9 @@ class AppStore(context: Context) {
             audioFocus = enumValue(prefs.getString("audio", AudioFocusMode.PAUSE.name), AudioFocusMode.PAUSE),
             speechRate = prefs.getFloat("rate", 1.0f),
             speechVolume = prefs.getFloat("volume", 1.0f),
-            voiceName = prefs.getString("voice", null),
+            speechPitch = prefs.getFloat("pitch", 1.0f),
+            voiceName = migrated.second,
+            ttsEngine = migrated.first,
         )
     }
 
@@ -65,7 +72,9 @@ class AppStore(context: Context) {
             .putString("audio", settings.audioFocus.name)
             .putFloat("rate", settings.speechRate)
             .putFloat("volume", settings.speechVolume)
+            .putFloat("pitch", settings.speechPitch)
             .putString("voice", settings.voiceName)
+            .putString("ttsEngine", settings.ttsEngine ?: "")
             .apply()
     }
 

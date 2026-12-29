@@ -57,6 +57,11 @@ class DriveService : Service(), LocationListener {
         engine = DriveEngine(store.loadSettings())
         engine.updateLibrary(store.loadLibrary())
         speaker = CalloutSpeaker(this)
+        speaker.onReady = {
+            val resolved = speaker.resolvedSettings()
+            store.saveSettings(resolved)
+            speaker.applySettings(resolved)
+        }
         speaker.applySettings(store.loadSettings())
         locations = getSystemService(LOCATION_SERVICE) as LocationManager
         createChannel()

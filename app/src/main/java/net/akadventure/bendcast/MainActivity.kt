@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         previewSpeaker = CalloutSpeaker(this)
+        previewSpeaker.applySettings((application as BendcastApp).store.loadSettings())
         handleIncoming(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF101418), primary = Color(0xFFF0B429))) {
@@ -105,6 +106,23 @@ class MainActivity : ComponentActivity() {
         var tracking by remember { mutableStateOf(DriveBus.tracking) }
         var updateStatus by remember { mutableStateOf<String?>(null) }
         var pendingUpdate by remember { mutableStateOf<net.akadventure.bendcast.core.update.UpdateManifest?>(null) }
+        var voiceTick by remember { mutableStateOf(0) }
+
+        DisposableEffect(previewSpeaker) {
+            previewSpeaker.onReady = {
+                val current = store.loadSettings()
+                val resolved = previewSpeaker.resolvedSettings()
+                if (resolved.ttsEngine != current.ttsEngine || resolved.voiceName != current.voiceName || resolved.speechPitch != current.speechPitch) {
+                    settings = resolved
+                    store.saveSettings(resolved)
+                    reloadService()
+                } else {
+                    settings = current
+                }
+                voiceTick++
+            }
+            onDispose { previewSpeaker.onReady = null }
+        }
 
         DisposableEffect(Unit) {
             val listener: (DriveSnapshot) -> Unit = { snap ->
@@ -172,7 +190,11 @@ class MainActivity : ComponentActivity() {
                 )
                 "settings" -> SettingsScreen(
                     settings = settings,
-                    voices = previewSpeaker.voices().map { it.name },
+                    engines = previewSpeaker.engines(),
+                    voices = previewSpeaker.voiceChoices(),
+                    downloadable = previewSpeaker.downloadableVoices(),
+                    currentVoiceLabel = previewSpeaker.currentVoiceLabel(),
+                    voicesReady = voiceTick > 0 || previewSpeaker.voiceChoices().isNotEmpty(),
                     versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.0",
                     updateStatus = updateStatus,
                     onChange = {
@@ -181,6 +203,8 @@ class MainActivity : ComponentActivity() {
                         previewSpeaker.applySettings(it)
                         reloadService()
                     },
+                    onOpenTtsSettings = { startActivity(previewSpeaker.ttsSettingsIntent()) },
+                    onInstallVoiceData = { startActivity(previewSpeaker.installVoiceDataIntent()) },
                     onPreview = { previewSpeaker.preview() },
                     onCheckUpdates = {
                         checkForUpdates(manual = true) { status, manifest ->
@@ -527,11 +551,17 @@ internal fun LibraryScreen(
 @Composable
 internal fun SettingsScreen(
     settings: DriveSettings,
-    voices: List<String>,
+    engines: List<net.akadventure.bendcast.audio.EngineOption>,
+    voices: List<net.akadventure.bendcast.core.voice.VoiceChoice>,
+    downloadable: List<net.akadventure.bendcast.core.voice.VoiceChoice>,
+    currentVoiceLabel: String,
+    voicesReady: Boolean,
     versionName: String,
     updateStatus: String?,
     onChange: (DriveSettings) -> Unit,
     onPreview: () -> Unit,
+    onOpenTtsSettings: () -> Unit,
+    onInstallVoiceData: () -> Unit,
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     updateReady: Boolean,
@@ -548,13 +578,42 @@ internal fun SettingsScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text("Voice", color = Color(0xFFF4F1EA), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(settings.voiceName ?: "Phone default voice", color = Color(0xFFD5Dbe3))
-        voices.take(12).forEach { name ->
-            TextButton(onClick = { onChange(settings.copy(voiceName = name)) }) {
-                Text(if (name == settings.voiceName) "• $name" else name, color = Color(0xFFF4F1EA))
+        Text(currentVoiceLabel, color = Color(0xFFD5Dbe3))
+        Text("Speech engine", color = Color(0xFFF4F1EA), fontSize = 18.sp)
+        engines.forEach { engine ->
+            val selected = settings.ttsEngine == engine.packageName ||
+                (settings.ttsEngine.isNullOrBlank() && engine.packageName == net.akadventure.bendcast.core.voice.VoiceCatalog.GOOGLE_ENGINE)
+            TextButton(onClick = {
+                onChange(settings.copy(ttsEngine = engine.packageName, voiceName = null, speechPitch = 1.0f))
+            }) {
+                Text(if (selected) "• ${engine.label}" else engine.label, color = Color(0xFFF4F1EA))
             }
         }
-        Button(onClick = onPreview) { Text("Preview voice") }
+        if (!voicesReady) {
+            Text("Loading voices…", color = Color(0xFF9AA3AD))
+        }
+        voices.forEach { choice ->
+            val selected = net.akadventure.bendcast.core.voice.VoiceCatalog.matchesChoice(choice, settings.voiceName, settings.speechPitch)
+            TextButton(onClick = {
+                onChange(settings.copy(voiceName = choice.voiceName, speechPitch = choice.pitch))
+            }) {
+                Text(if (selected) "• ${choice.label}" else choice.label, color = Color(0xFFF4F1EA))
+            }
+        }
+        if (downloadable.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("American voices to download", color = Color(0xFFF4F1EA), fontSize = 18.sp)
+            downloadable.forEach { choice ->
+                Text(choice.label, color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onPreview) { Text("Preview voice") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onOpenTtsSettings) { Text("Text-to-speech settings", color = Color(0xFFF4F1EA)) }
+            OutlinedButton(onClick = onInstallVoiceData) { Text("Install voice data", color = Color(0xFFF4F1EA)) }
+        }
         Spacer(Modifier.height(8.dp))
         Text("Speech rate", color = Color(0xFFF4F1EA))
         Slider(value = settings.speechRate, onValueChange = { onChange(settings.copy(speechRate = it)) }, valueRange = 0.6f..1.6f)

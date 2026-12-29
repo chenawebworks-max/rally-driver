@@ -10,7 +10,7 @@ Package: `net.akadventure.bendcast`
 - OpenStreetMap road and trail data, cached on the phone
 - Spoken corners, surface changes, speed bumps, speed cameras, waypoints, and GPS loss
 - Music pause or duck while a callout plays
-- Voice, rate, and volume controls
+- Voice, rate, and volume controls, defaulting to Google text-to-speech with an American English voice
 - GPX, KML, and KMZ import, including multi-track onX exports
 - Ride recording, GPX export, and reuse of saved rides
 - Glanceable turn arrows and hazard marks on the drive screen
