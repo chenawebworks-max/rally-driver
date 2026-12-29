@@ -160,6 +160,13 @@ class PathNetwork(
         )
     }
 
+    fun hazardsAlong(path: List<LatLon>): Pair<List<Pair<Double, LatLon>>, List<Pair<Double, LatLon>>> {
+        val bumps = mutableListOf<Pair<Double, LatLon>>()
+        val cameras = mutableListOf<Pair<Double, LatLon>>()
+        collectHazards(path, bumps, cameras)
+        return bumps to cameras
+    }
+
     fun followTrack(trackPoints: List<LatLon>, reverse: Boolean, from: LatLon, headingDeg: Double?): PathMatch? {
         val points = if (reverse) trackPoints.asReversed() else trackPoints
         val way = PathWay(

@@ -46,6 +46,7 @@ data class SavedLibrary(
 
 data class AlertToggles(
     val corners: Boolean = true,
+    val turns: Boolean = true,
     val surfaces: Boolean = true,
     val bumps: Boolean = true,
     val cameras: Boolean = true,
@@ -68,8 +69,10 @@ data class DriveSettings(
 )
 
 enum class CalloutKind {
-    CORNER, SURFACE, BUMP, CAMERA, GPS_LOST, WAYPOINT
+    CORNER, TURN, ARRIVE, SURFACE, BUMP, CAMERA, GPS_LOST, WAYPOINT
 }
+
+enum class MapLoadState { IDLE, LOADING, READY, FAILED }
 
 data class SpokenCallout(
     val id: String,
@@ -98,4 +101,11 @@ data class DriveSnapshot(
     val nextSeverity: Int? = null,
     val followingDirection: String? = null,
     val followingSeverity: Int? = null,
+    val nextStreet: String? = null,
+    val routeName: String? = null,
+    val offRoute: Boolean = false,
+    val straightAhead: Boolean = false,
+    val mapState: MapLoadState = MapLoadState.IDLE,
+    val roadCount: Int = 0,
+    val lastError: String? = null,
 )

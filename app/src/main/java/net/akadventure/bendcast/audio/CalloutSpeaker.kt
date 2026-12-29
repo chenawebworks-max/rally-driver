@@ -128,13 +128,19 @@ class CalloutSpeaker(private val context: Context) {
         queue.dropStale(remaining)
     }
 
-    fun shutdown() {
+    fun stopNow() {
         main.removeCallbacks(focusWatchdog)
         tts?.stop()
+        queue.clear()
+        activeUtterance = null
+        abandonFocus()
+    }
+
+    fun shutdown() {
+        stopNow()
         tts?.shutdown()
         tts = null
         ready = false
-        abandonFocus()
     }
 
     private fun startEngine(engine: String?, allowFallback: Boolean) {
@@ -177,6 +183,7 @@ class CalloutSpeaker(private val context: Context) {
         })
         applyVoice()
         onReady?.invoke()
+        speakNext()
     }
 
     private fun applyVoice() {
@@ -264,9 +271,8 @@ class CalloutSpeaker(private val context: Context) {
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             -> {
+                // Maps or music may take focus. Keep the callout playing and release focus when it ends.
                 focusHeld = false
-                tts?.stop()
-                finishUtterance(activeUtterance)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Unit
             AudioManager.AUDIOFOCUS_GAIN -> {

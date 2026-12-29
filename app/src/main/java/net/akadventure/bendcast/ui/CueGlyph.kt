@@ -42,12 +42,12 @@ fun CueGlyph(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        if (kind == CalloutKind.CORNER && direction != null && severity != null) {
+        if ((kind == CalloutKind.CORNER || kind == CalloutKind.TURN) && direction != null && severity != null) {
             TurnArrow(direction, severity, 156.dp, Color(0xFFF0B429))
             if (followingDirection != null && followingSeverity != null) {
                 TurnArrow(followingDirection, followingSeverity, 112.dp, Color(0xFFF4F1EA))
             }
-        } else if (kind != CalloutKind.CORNER && kind != CalloutKind.GPS_LOST) {
+        } else if (kind != CalloutKind.CORNER && kind != CalloutKind.TURN && kind != CalloutKind.GPS_LOST) {
             HazardMark(kind, 96.dp)
         }
     }

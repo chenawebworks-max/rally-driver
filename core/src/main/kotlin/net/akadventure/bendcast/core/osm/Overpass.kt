@@ -14,7 +14,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 object Overpass {
-    const val USER_AGENT = "Bendcast/1.0 (Android; net.akadventure.bendcast; personal driving alerts)"
+    const val USER_AGENT = "RallyDriver/1.2 (net.akadventure.bendcast; personal driving alerts)"
     private val endpoints = listOf(
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",

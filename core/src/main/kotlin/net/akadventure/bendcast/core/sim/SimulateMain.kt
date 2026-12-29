@@ -87,9 +87,109 @@ fun main() {
     val empty = engine.onLocation(GpsFix(64.9500, -147.1000, 5.0, 90.0, 5.0, 0L))
     report.appendLine("  status=${empty.status} callouts=${empty.newCallouts.size}")
 
+    report.appendLine()
+    report.append(cityAndRouteReport(outDir))
+
     val text = report.toString()
     File(outDir, "fairbanks-callouts.txt").writeText(text)
     println(text)
+}
+
+private fun cityAndRouteReport(outDir: File): String {
+    val report = StringBuilder()
+    val cityFile = File("/tmp/rally-osm-city.json")
+    val city = if (cityFile.exists()) {
+        Overpass.parse(cityFile.readText())
+    } else {
+        fetchCached(outDir, "fairbanks-city.json", LatLon(64.8214, -147.7448), 1600)
+    }
+    val chenaFile = File("/tmp/rally-osm-chena.json")
+    val chena = if (chenaFile.exists()) {
+        Overpass.parse(chenaFile.readText())
+    } else {
+        fetchCached(outDir, "chena-ridge.json", LatLon(64.8469, -147.8724), 1800)
+    }
+
+    report.appendLine("== Free roam: 30th Avenue toward Lathrop Street ==")
+    report.append(freeRoamReport(city, stitchNamedRoad(city, "30th Avenue"), eastbound = true))
+    report.appendLine()
+    report.appendLine("== Free roam: Lathrop Street toward Van Horn Road ==")
+    val lathrop = stitchNamedRoad(city, "Lathrop Street")
+    val lathropSouth = if (lathrop.firstOrNull()?.lat ?: 0.0 < (lathrop.lastOrNull()?.lat ?: 0.0)) lathrop.asReversed() else lathrop
+    report.append(freeRoamReport(city, lathropSouth, eastbound = true))
+    report.appendLine()
+    report.appendLine("== Free roam: South Cushman Street ==")
+    report.append(freeRoamReport(city, stitchNamedRoad(city, "South Cushman Street"), eastbound = true))
+    report.appendLine()
+    report.appendLine("== Free roam: Chena Ridge Road ==")
+    report.append(freeRoamReport(chena, stitchNamedRoad(chena, "Chena Ridge Road"), eastbound = true, limit = 12))
+    report.appendLine()
+
+    report.appendLine("== Free roam along the 30th / Lathrop / Van Horn drive ==")
+    val driveOrigin = LatLon(64.8201905, -147.7510768)
+    val driveDest = LatLon(64.8129448, -147.7362429)
+    val driveRoute = net.akadventure.bendcast.core.route.RouteClient.route(driveOrigin, driveDest, "Van Horn Road")
+    report.append(freeRoamReport(city, driveRoute.points, eastbound = false))
+    report.appendLine()
+
+    report.appendLine("== Route mode: 30th Avenue to Lathrop Street to Van Horn Road ==")
+    val origin = LatLon(64.8201905, -147.7510768)
+    val dest = LatLon(64.8129448, -147.7362429)
+    val route = net.akadventure.bendcast.core.route.RouteClient.route(origin, dest, "Van Horn Road")
+    report.appendLine("Route source=${route.source} points=${route.points.size} maneuvers=${route.maneuvers.size}")
+    route.maneuvers.forEach { report.appendLine("  planned ${it.instruction}") }
+    val engine = DriveEngine(DriveSettings(mode = TravelMode.ROAD))
+    engine.updateNetwork(city)
+    engine.setRoute(route)
+    engine.start()
+    val sampled = Geo.resample(route.points, 16.0)
+    val spoken = mutableListOf<String>()
+    val shown = linkedSetOf<String>()
+    sampled.forEachIndexed { i, p ->
+        val bearing = if (i < sampled.lastIndex) Geo.bearingDeg(p, sampled[i + 1]) else null
+        val snap = engine.onLocation(GpsFix(p.lat, p.lon, 12.0, bearing, 4.0, i * 1000L))
+        snap.nextCallout?.let { shown += "${it} @ ${snap.distanceToNextM?.toInt() ?: "-"} m on ${snap.roadName}" }
+        snap.newCallouts.forEach { spoken += "${it.text} @ ${it.distanceM.toInt()} m" }
+    }
+    report.appendLine("Spoken:")
+    if (spoken.isEmpty()) report.appendLine("  (no callouts)") else spoken.forEach { report.appendLine("  $it") }
+    report.appendLine("Shown:")
+    shown.take(12).forEach { report.appendLine("  $it") }
+    return report.toString()
+}
+
+private fun freeRoamReport(network: RoadNetwork, points: List<LatLon>, eastbound: Boolean, limit: Int = 8): String {
+    val report = StringBuilder()
+    if (points.size < 4) {
+        report.appendLine("  not enough geometry")
+        return report.toString()
+    }
+    val ordered = if (eastbound && points.first().lon > points.last().lon) points.asReversed() else points
+    val engine = DriveEngine(DriveSettings(mode = TravelMode.ROAD))
+    engine.updateNetwork(network)
+    engine.start()
+    val sampled = Geo.resample(ordered, 18.0)
+    var blank = 0
+    var straight = 0
+    val spoken = mutableListOf<String>()
+    sampled.forEachIndexed { i, p ->
+        val bearing = if (i < sampled.lastIndex) Geo.bearingDeg(p, sampled[i + 1]) else null
+        val snap = engine.onLocation(GpsFix(p.lat, p.lon, 12.0, bearing, 4.0, i * 1000L))
+        if (snap.nextCallout == null) blank++
+        if (snap.straightAhead) straight++
+        snap.newCallouts.forEach { spoken += "${it.text} @ ${it.distanceM.toInt()} m" }
+    }
+    report.appendLine("  samples=${sampled.size} blank=$blank straightMessages=$straight")
+    spoken.take(limit).forEach { report.appendLine("  $it") }
+    if (spoken.isEmpty()) report.appendLine("  (no spoken bends)")
+    val first = engine.let {
+        val probe = DriveEngine(DriveSettings(mode = TravelMode.ROAD))
+        probe.updateNetwork(network)
+        probe.start()
+        probe.onLocation(GpsFix(ordered[2].lat, ordered[2].lon, 12.0, Geo.bearingDeg(ordered[2], ordered[3]), 4.0, 1L))
+    }
+    report.appendLine("  first screen: ${first.nextCallout} / ${first.distanceToNextM?.toInt()} m / ${first.roadName}")
+    return report.toString()
 }
 
 private fun fetchCached(dir: File, name: String, center: LatLon, radiusM: Int): RoadNetwork {

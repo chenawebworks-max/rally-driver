@@ -1,6 +1,5 @@
 package net.akadventure.bendcast.core.drive
 
-import net.akadventure.bendcast.core.detect.Corner
 import net.akadventure.bendcast.core.detect.CornerDetector
 import net.akadventure.bendcast.core.detect.DetectionProfile
 import net.akadventure.bendcast.core.geo.Geo
@@ -8,8 +7,8 @@ import net.akadventure.bendcast.core.geo.LatLon
 import net.akadventure.bendcast.core.match.LookaheadPath
 import net.akadventure.bendcast.core.match.PathMatch
 import net.akadventure.bendcast.core.match.PathNetwork
-import net.akadventure.bendcast.core.match.PathWay
 import net.akadventure.bendcast.core.match.PathSource
+import net.akadventure.bendcast.core.match.PathWay
 import net.akadventure.bendcast.core.match.surfaceEvents
 import net.akadventure.bendcast.core.model.CalloutKind
 import net.akadventure.bendcast.core.model.CalloutTiming
@@ -22,6 +21,10 @@ import net.akadventure.bendcast.core.model.SpokenCallout
 import net.akadventure.bendcast.core.model.TravelMode
 import net.akadventure.bendcast.core.model.Units
 import net.akadventure.bendcast.core.osm.RoadNetwork
+import net.akadventure.bendcast.core.route.ActiveRoute
+import net.akadventure.bendcast.core.route.OsrmParser
+import net.akadventure.bendcast.core.route.RouteGuide
+import net.akadventure.bendcast.core.route.RouteProgress
 import kotlin.math.max
 
 class DriveEngine(
@@ -37,6 +40,9 @@ class DriveEngine(
     private var followTrack: SavedTrack? = null
     private var followReverse: Boolean = false
     private var lastMatchPoint: LatLon? = null
+    private var lastFixPoint: LatLon? = null
+    private var route: ActiveRoute? = null
+    private var offRouteFixes = 0
 
     fun updateSettings(next: DriveSettings) {
         settings = next
@@ -65,16 +71,38 @@ class DriveEngine(
 
     fun following(): Pair<SavedTrack, Boolean>? = followTrack?.let { it to followReverse }
 
+    fun setRoute(next: ActiveRoute) {
+        route = next
+        offRouteFixes = 0
+        announced.clear()
+        announcedPlaces.clear()
+    }
+
+    fun clearRoute() {
+        route = null
+        offRouteFixes = 0
+        announced.clear()
+        announcedPlaces.clear()
+    }
+
+    fun activeRoute(): ActiveRoute? = route
+
+    fun wantsReroute(): Boolean = route != null && route?.source == "osrm" && offRouteFixes >= 3
+
     fun start() {
         tracking = true
         gpsLost = false
         announced.clear()
         announcedPlaces.clear()
+        lastFixPoint = null
+        offRouteFixes = 0
     }
 
     fun stop() {
         tracking = false
         gpsLost = false
+        lastFixPoint = null
+        offRouteFixes = 0
     }
 
     fun onGpsLost(): DriveSnapshot {
@@ -90,7 +118,7 @@ class DriveEngine(
             matched = false,
             noKnownTrail = false,
             followingName = followTrack?.name,
-            nextCallout = null,
+            nextCallout = "GPS signal lost",
             distanceToNextM = null,
             speedMps = lastSpeedMps,
             speedLimitKph = null,
@@ -98,6 +126,7 @@ class DriveEngine(
             roadName = null,
             newCallouts = callouts,
             gpsLost = true,
+            routeName = route?.name,
         )
     }
 
@@ -107,25 +136,61 @@ class DriveEngine(
 
         val callouts = mutableListOf<SpokenCallout>()
         gpsLost = false
+        val heading = resolvedBearing(fix)
+        lastFixPoint = fix.point
 
         val profile = DetectionProfile.forMode(settings.mode)
         val followed = followTrack
+        val active = route
+        var routeProgress: RouteProgress? = null
+        var offRoute = false
+
+        if (active != null) {
+            routeProgress = RouteGuide.progress(active, fix.point)
+            offRoute = routeProgress == null || routeProgress.offRoute
+            offRouteFixes = if (offRoute) offRouteFixes + 1 else 0
+        } else {
+            offRouteFixes = 0
+        }
+
         val match: PathMatch?
         val ahead: LookaheadPath?
+        val paths = PathNetwork(network, library, settings.mode)
 
-        if (followed != null) {
+        if (active != null && routeProgress != null && !offRoute) {
+            val aheadPoints = RouteGuide.lookahead(active, routeProgress, profile.lookaheadM)
+            val hazards = paths.hazardsAlong(aheadPoints)
+            match = PathMatch(
+                way = PathWay("route", active.name, null, active.points, PathSource.IMPORTED, null, null, null),
+                segmentIndex = 0,
+                point = routeProgress.point,
+                distanceM = routeProgress.offRouteM,
+                alongM = routeProgress.distanceAlongM,
+                forward = true,
+                headingDeg = routeProgress.headingDeg,
+            )
+            val roadMatch = paths.match(fix.point, heading, profile.matchRadiusM)
+            ahead = LookaheadPath(
+                points = aheadPoints,
+                surfaces = emptyList(),
+                bumps = hazards.first,
+                cameras = hazards.second,
+                speedLimitKph = roadMatch?.way?.maxspeedKph,
+                roadName = roadMatch?.way?.name ?: roadMatch?.way?.ref ?: active.name,
+            )
+        } else if (followed != null) {
             val oriented = if (followReverse) followed.points.asReversed() else followed.points
             match = matchPolyline(oriented, fix.point, profile.matchRadiusM + 20.0)
             ahead = match?.let { lookaheadPolyline(oriented, it, profile.lookaheadM, followed.name) }
         } else {
-            val paths = PathNetwork(network, library, settings.mode)
-            match = paths.match(fix.point, fix.bearingDeg, profile.matchRadiusM)
+            match = paths.match(fix.point, heading, profile.matchRadiusM)
             ahead = match?.let { paths.lookahead(it, profile.lookaheadM) }
         }
 
-        val noTrail = settings.mode == TravelMode.TRAIL && followed == null && match == null
+        val noTrail = settings.mode == TravelMode.TRAIL && followed == null && active == null && match == null
         if (match == null || ahead == null) {
             val status = when {
+                offRoute -> "Off route"
                 noTrail -> "No known trail"
                 settings.mode == TravelMode.ROAD -> "No mapped road nearby"
                 else -> "Off the followed track"
@@ -136,7 +201,11 @@ class DriveEngine(
                 matched = false,
                 noKnownTrail = noTrail,
                 followingName = followed?.name,
-                nextCallout = if (noTrail) "No known trail" else null,
+                nextCallout = when {
+                    offRoute -> "Off route"
+                    noTrail -> "No known trail"
+                    else -> status
+                },
                 distanceToNextM = null,
                 speedMps = lastSpeedMps,
                 speedLimitKph = null,
@@ -144,15 +213,40 @@ class DriveEngine(
                 roadName = null,
                 newCallouts = callouts,
                 gpsLost = false,
+                routeName = active?.name,
+                offRoute = offRoute,
             )
         }
 
         lastMatchPoint = match.point
-        val events = upcomingEvents(ahead, profile)
+        val events = upcomingEvents(ahead, profile).toMutableList()
+        if (active != null && routeProgress != null && !offRoute && settings.alerts.turns) {
+            val turns = RouteGuide.upcoming(active, routeProgress.distanceAlongM)
+            events.removeAll { event ->
+                event.kind == CalloutKind.CORNER && event.place != null && turns.any { (maneuver, dist) ->
+                    RouteGuide.sameTurn(event.place, event.distanceM, maneuver, dist)
+                }
+            }
+            for ((maneuver, dist) in turns) {
+                events += PendingEvent(
+                    id = maneuver.id,
+                    kind = if (maneuver.arrive) CalloutKind.ARRIVE else CalloutKind.TURN,
+                    text = maneuver.instruction,
+                    distanceM = dist,
+                    place = maneuver.point,
+                    direction = maneuver.direction,
+                    severity = OsrmParser.severityOf(maneuver.modifier),
+                    street = maneuver.streetName,
+                )
+            }
+            events.sortBy { it.distanceM }
+        }
+
         val lead = leadDistanceM(lastSpeedMps, profile)
         var nextText: String? = null
         var nextDist: Double? = null
         var nextEvent: PendingEvent? = null
+        var straightAhead = false
 
         for (event in events) {
             if (nextText == null && event.distanceM > 4.0) {
@@ -169,7 +263,6 @@ class DriveEngine(
             }
         }
 
-        // Waypoints near the current position or just ahead.
         if (settings.alerts.waypoints) {
             for (wpt in library.waypoints) {
                 val dist = Geo.distanceM(fix.point, wpt.point)
@@ -193,7 +286,27 @@ class DriveEngine(
             }
         }
 
+        if (nextText == null) {
+            val farther = fartherBend(match, ahead, followed, active, routeProgress, offRoute, paths, profile)
+            if (farther != null) {
+                nextText = farther.text
+                nextDist = farther.distanceM
+                nextEvent = farther
+            } else {
+                val searched = Geo.pathLengthM(ahead.points).coerceAtLeast(profile.lookaheadM)
+                nextText = if (offRoute) "Off route" else "Road ahead is straight"
+                nextDist = searched
+                straightAhead = !offRoute
+            }
+        }
+
         callouts.sortBy { it.distanceM }
+        val status = when {
+            offRoute -> "Off route, finding a new route"
+            active != null -> "Route to ${active.destinationName}"
+            followed != null -> "Following ${followed.name}"
+            else -> ahead.roadName ?: "On route"
+        }
         return DriveSnapshot(
             tracking = true,
             mode = settings.mode,
@@ -204,7 +317,7 @@ class DriveEngine(
             distanceToNextM = nextDist,
             speedMps = lastSpeedMps,
             speedLimitKph = ahead.speedLimitKph,
-            status = followed?.let { "Following ${it.name}" } ?: (ahead.roadName ?: "On route"),
+            status = status,
             roadName = ahead.roadName,
             newCallouts = callouts,
             gpsLost = false,
@@ -213,6 +326,10 @@ class DriveEngine(
             nextSeverity = nextEvent?.severity,
             followingDirection = nextEvent?.followingDirection,
             followingSeverity = nextEvent?.followingSeverity,
+            nextStreet = nextEvent?.street,
+            routeName = active?.name,
+            offRoute = offRoute,
+            straightAhead = straightAhead,
         )
     }
 
@@ -220,6 +337,54 @@ class DriveEngine(
         val seconds = profile.leadSeconds[settings.timing.name] ?: 8.0
         val raw = max(speedMps, 1.5) * seconds
         return raw.coerceIn(profile.minLeadM, profile.maxLeadM)
+    }
+
+    private fun resolvedBearing(fix: GpsFix): Double? {
+        fix.bearingDeg?.let { return it }
+        val previous = lastFixPoint ?: return null
+        if (Geo.distanceM(previous, fix.point) < 6.0) return null
+        return Geo.bearingDeg(previous, fix.point)
+    }
+
+    private fun fartherBend(
+        match: PathMatch,
+        ahead: LookaheadPath,
+        followed: SavedTrack?,
+        active: ActiveRoute?,
+        routeProgress: RouteProgress?,
+        offRoute: Boolean,
+        paths: PathNetwork,
+        profile: DetectionProfile,
+    ): PendingEvent? {
+        if (!settings.alerts.corners) return null
+        val longer = when {
+            active != null && routeProgress != null && !offRoute -> {
+                RouteGuide.lookahead(active, routeProgress, 2500.0)
+            }
+            followed != null -> {
+                val oriented = if (followReverse) followed.points.asReversed() else followed.points
+                lookaheadPolyline(oriented, match, 2500.0, followed.name).points
+            }
+            else -> paths.lookahead(match, 2500.0).points
+        }
+        if (longer.size < 3) return null
+        val corners = CornerDetector.detect(longer, profile)
+        val corner = corners.firstOrNull { it.startDistanceM > 4.0 } ?: return null
+        if (active != null && routeProgress != null && !offRoute) {
+            val turns = RouteGuide.upcoming(active, routeProgress.distanceAlongM)
+            if (turns.any { (maneuver, dist) -> RouteGuide.sameTurn(corner.apex, corner.startDistanceM, maneuver, dist) }) {
+                return null
+            }
+        }
+        return PendingEvent(
+            id = corner.id,
+            kind = CalloutKind.CORNER,
+            text = CornerDetector.describe(corner, settings.severityStyle, null),
+            distanceM = corner.startDistanceM,
+            place = corner.apex,
+            direction = corner.direction,
+            severity = corner.severity,
+        )
     }
 
     private fun upcomingEvents(ahead: LookaheadPath, profile: DetectionProfile): List<PendingEvent> {
@@ -253,16 +418,7 @@ class DriveEngine(
                 )
             }
         }
-        if (settings.alerts.surfaces && settings.mode == TravelMode.ROAD) {
-            for ((dist, label, _) in surfaceEvents(ahead)) {
-                val spoken = when (label) {
-                    "pavement" -> "Pavement"
-                    "gravel" -> "Gravel"
-                    else -> "Unpaved"
-                }
-                events += PendingEvent("surface:$label:${dist.toInt()}", CalloutKind.SURFACE, spoken, dist)
-            }
-        } else if (settings.alerts.surfaces) {
+        if (settings.alerts.surfaces) {
             for ((dist, label, _) in surfaceEvents(ahead)) {
                 val spoken = when (label) {
                     "pavement" -> "Pavement"
@@ -273,13 +429,13 @@ class DriveEngine(
             }
         }
         if (settings.alerts.bumps) {
-            ahead.bumps.forEachIndexed { i, (dist, _) ->
-                events += PendingEvent("bump:$i:${dist.toInt()}", CalloutKind.BUMP, "Speed bump", dist)
+            ahead.bumps.forEachIndexed { i, (dist, place) ->
+                events += PendingEvent("bump:$i:${dist.toInt()}", CalloutKind.BUMP, "Speed bump", dist, place)
             }
         }
         if (settings.alerts.cameras) {
-            ahead.cameras.forEachIndexed { i, (dist, _) ->
-                events += PendingEvent("camera:$i:${dist.toInt()}", CalloutKind.CAMERA, "Speed camera", dist)
+            ahead.cameras.forEachIndexed { i, (dist, place) ->
+                events += PendingEvent("camera:$i:${dist.toInt()}", CalloutKind.CAMERA, "Speed camera", dist, place)
             }
         }
         return events.filter { it.distanceM > 5.0 }.sortedBy { it.distanceM }
@@ -341,6 +497,7 @@ class DriveEngine(
         roadName = null,
         newCallouts = emptyList(),
         gpsLost = false,
+        routeName = route?.name,
     )
 
     private data class PendingEvent(
@@ -353,6 +510,7 @@ class DriveEngine(
         val severity: Int? = null,
         val followingDirection: String? = null,
         val followingSeverity: Int? = null,
+        val street: String? = null,
     )
 }
 

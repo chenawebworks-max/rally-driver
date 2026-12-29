@@ -38,6 +38,11 @@ class CalloutQueue {
         speaking = null
     }
 
+    fun clear() {
+        queue.clear()
+        speaking = null
+    }
+
     fun peekSpeaking(): SpokenCallout? = speaking
 
     fun size(): Int = queue.size + if (speaking != null) 1 else 0

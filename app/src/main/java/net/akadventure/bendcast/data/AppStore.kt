@@ -41,6 +41,7 @@ class AppStore(context: Context) {
             timing = enumValue(prefs.getString("timing", CalloutTiming.STANDARD.name), CalloutTiming.STANDARD),
             alerts = AlertToggles(
                 corners = prefs.getBoolean("alert_corners", true),
+                turns = prefs.getBoolean("alert_turns", true),
                 surfaces = prefs.getBoolean("alert_surfaces", true),
                 bumps = prefs.getBoolean("alert_bumps", true),
                 cameras = prefs.getBoolean("alert_cameras", true),
@@ -64,6 +65,7 @@ class AppStore(context: Context) {
             .putString("severity", settings.severityStyle.name)
             .putString("timing", settings.timing.name)
             .putBoolean("alert_corners", settings.alerts.corners)
+            .putBoolean("alert_turns", settings.alerts.turns)
             .putBoolean("alert_surfaces", settings.alerts.surfaces)
             .putBoolean("alert_bumps", settings.alerts.bumps)
             .putBoolean("alert_cameras", settings.alerts.cameras)
@@ -216,6 +218,12 @@ class AppStore(context: Context) {
         }
         throw last ?: IllegalStateException("Map download failed")
     }
+
+    fun setDriveActive(active: Boolean) {
+        prefs.edit().putBoolean("drive_active", active).apply()
+    }
+
+    fun driveActive(): Boolean = prefs.getBoolean("drive_active", false)
 
     private fun tileKey(lat: Double, lon: Double): String {
         val tLat = kotlin.math.floor(lat / 0.03) * 0.03

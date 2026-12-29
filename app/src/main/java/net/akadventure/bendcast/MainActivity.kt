@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +19,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -57,7 +65,14 @@ import net.akadventure.bendcast.core.model.SavedLibrary
 import net.akadventure.bendcast.core.model.SeverityStyle
 import net.akadventure.bendcast.core.model.TravelMode
 import net.akadventure.bendcast.core.model.Units
+import net.akadventure.bendcast.core.route.ActiveRoute
+import net.akadventure.bendcast.core.route.DestinationHint
+import net.akadventure.bendcast.core.route.MapsLink
+import net.akadventure.bendcast.core.route.PlaceHit
+import net.akadventure.bendcast.core.route.RouteClient
+import net.akadventure.bendcast.core.route.RouteGuide
 import net.akadventure.bendcast.drive.DriveBus
+import net.akadventure.bendcast.drive.DriveDiagnostics
 import net.akadventure.bendcast.drive.DriveService
 import java.io.File
 
@@ -66,6 +81,9 @@ class MainActivity : ComponentActivity() {
     private var importMessage by mutableStateOf<String?>(null)
     private var libraryTick by mutableStateOf(0)
     private var pendingImport by mutableStateOf<Uri?>(null)
+    private var pendingDestination: Triple<Double, Double, String>? = null
+    private var pendingHint: DestinationHint? = null
+    private var routeMessageUi by mutableStateOf<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -79,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         previewSpeaker = CalloutSpeaker(this)
         previewSpeaker.applySettings((application as BendcastApp).store.loadSettings())
         if (LaunchGate.acknowledged || DriveBus.tracking) {
@@ -86,6 +105,7 @@ class MainActivity : ComponentActivity() {
             handleIncoming(intent)
         } else {
             pendingImport = incomingUri(intent)
+            pendingHint = MapsLink.parse(intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.dataString)
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF101418), primary = Color(0xFFF0B429))) {
@@ -100,6 +120,7 @@ class MainActivity : ComponentActivity() {
             handleIncoming(intent)
         } else {
             pendingImport = incomingUri(intent) ?: pendingImport
+            pendingHint = MapsLink.parse(intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.dataString) ?: pendingHint
         }
     }
 
@@ -116,6 +137,7 @@ class MainActivity : ComponentActivity() {
         var library by remember { mutableStateOf(store.loadLibrary()) }
         var snapshot by remember { mutableStateOf(DriveBus.snapshot) }
         var tracking by remember { mutableStateOf(DriveBus.tracking) }
+        val routeMessage = routeMessageUi
         var updateStatus by remember { mutableStateOf<String?>(null) }
         var pendingUpdate by remember { mutableStateOf<net.akadventure.bendcast.core.update.UpdateManifest?>(null) }
         var voiceTick by remember { mutableStateOf(0) }
@@ -129,6 +151,10 @@ class MainActivity : ComponentActivity() {
                     pendingImport?.let { uri ->
                         pendingImport = null
                         importUri(uri)
+                    }
+                    pendingHint?.let { hint ->
+                        pendingHint = null
+                        applyDestination(hint)
                     }
                 },
             )
@@ -155,6 +181,12 @@ class MainActivity : ComponentActivity() {
             val listener: (DriveSnapshot) -> Unit = { snap ->
                 snapshot = snap
                 tracking = DriveBus.tracking
+                routeMessageUi = DriveBus.routeMessage
+                val pending = pendingDestination
+                if (pending != null && DriveBus.lastFix != null) {
+                    pendingDestination = null
+                    routeTo(pending.first, pending.second, pending.third)
+                }
             }
             DriveBus.listeners += listener
             onDispose { DriveBus.listeners -= listener }
@@ -174,6 +206,7 @@ class MainActivity : ComponentActivity() {
             Modifier
                 .fillMaxSize()
                 .background(Color(0xFF101418))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(16.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -203,6 +236,13 @@ class MainActivity : ComponentActivity() {
                             tab = "drive"
                         }
                     },
+                    onRouteTrack = { id ->
+                        val track = store.loadLibrary().tracks.firstOrNull { it.id == id }
+                        if (track != null && track.points.size >= 2) {
+                            applyRoute(RouteGuide.fromTrack(track.name, track.points))
+                            tab = "drive"
+                        }
+                    },
                     onExport = { track -> exportTrack(track.id) },
                     onDelete = { id ->
                         store.deleteTrack(id)
@@ -222,7 +262,8 @@ class MainActivity : ComponentActivity() {
                     downloadable = previewSpeaker.downloadableVoices(),
                     currentVoiceLabel = previewSpeaker.currentVoiceLabel(),
                     voicesReady = voiceTick > 0 || previewSpeaker.voiceChoices().isNotEmpty(),
-                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.3",
+                    versionName = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0",
+                    diagnostics = DriveBus.diagnostics,
                     updateStatus = updateStatus,
                     onChange = {
                         settings = it
@@ -246,6 +287,7 @@ class MainActivity : ComponentActivity() {
                     snapshot = snapshot,
                     settings = settings,
                     tracking = tracking,
+                    routeMessage = routeMessage,
                     onMode = {
                         settings = settings.copy(mode = it)
                         store.saveSettings(settings)
@@ -264,6 +306,12 @@ class MainActivity : ComponentActivity() {
                                 .putExtra(DriveService.EXTRA_NAME, name),
                         )
                         libraryTick++
+                    },
+                    onSearch = { query, done -> searchDestination(query, done) },
+                    onPickPlace = { hit -> routeTo(hit.point.lat, hit.point.lon, hit.name) },
+                    onClearRoute = { clearRoute() },
+                    onRetryMap = {
+                        startService(Intent(this@MainActivity, DriveService::class.java).setAction(DriveService.ACTION_RETRY_MAP))
                     },
                 )
             }
@@ -353,7 +401,105 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopDrive() {
-        startService(Intent(this, DriveService::class.java).setAction(DriveService.ACTION_STOP))
+        val stop = Intent(this, DriveService::class.java).setAction(DriveService.ACTION_STOP)
+        try {
+            startService(stop)
+        } catch (_: Exception) {
+            stopService(Intent(this, DriveService::class.java))
+        }
+    }
+
+    private fun setRouteMessage(message: String?) {
+        DriveBus.routeMessage = message
+        routeMessageUi = message
+    }
+
+    private fun clearRoute() {
+        DriveBus.pendingRoute = null
+        DriveBus.routeMessage = null
+        routeMessageUi = null
+        if (DriveBus.tracking) {
+            startService(Intent(this, DriveService::class.java).setAction(DriveService.ACTION_CLEAR_ROUTE))
+        }
+    }
+
+    private fun applyRoute(route: ActiveRoute) {
+        DriveBus.pendingRoute = route
+        DriveBus.routeMessage = "Route to ${route.destinationName}"
+        routeMessageUi = DriveBus.routeMessage
+        ensureTrackingThen {
+            startService(Intent(this, DriveService::class.java).setAction(DriveService.ACTION_SET_ROUTE))
+        }
+    }
+
+    private fun searchDestination(query: String, done: (List<PlaceHit>, String?) -> Unit) {
+        Thread {
+            val result = runCatching { RouteClient.search(query) }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { done(it, if (it.isEmpty()) "No places found." else null) },
+                    onFailure = { done(emptyList(), it.message ?: "Search failed.") },
+                )
+            }
+        }.start()
+    }
+
+    private fun routeTo(lat: Double, lon: Double, name: String) {
+        val fix = DriveBus.lastFix
+        if (fix == null) {
+            setRouteMessage("Waiting for GPS to start the route")
+            ensureTrackingThen { }
+            pendingDestination = Triple(lat, lon, name)
+            return
+        }
+        setRouteMessage("Finding a route")
+        Thread {
+            val result = runCatching {
+                RouteClient.route(
+                    net.akadventure.bendcast.core.geo.LatLon(fix.lat, fix.lon),
+                    net.akadventure.bendcast.core.geo.LatLon(lat, lon),
+                    name,
+                )
+            }
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { applyRoute(it) },
+                    onFailure = { setRouteMessage(it.message ?: "Could not find a route.") },
+                )
+            }
+        }.start()
+    }
+
+    private fun applyDestination(hint: DestinationHint) {
+        hint.resolveUrl?.let { short ->
+            setRouteMessage("Opening shared destination")
+            Thread {
+                val expanded = runCatching { RouteClient.expandShortLink(short) }.getOrNull()
+                val parsed = expanded?.let { MapsLink.parse(it) }
+                runOnUiThread {
+                    if (parsed == null || parsed.resolveUrl != null) {
+                        setRouteMessage("Could not read that Maps link.")
+                    } else {
+                        applyDestination(parsed)
+                    }
+                }
+            }.start()
+            return
+        }
+        val point = hint.point
+        if (point != null) {
+            routeTo(point.lat, point.lon, hint.query ?: "Shared destination")
+            return
+        }
+        val query = hint.query
+        if (!query.isNullOrBlank()) {
+            searchDestination(query) { hits, error ->
+                val hit = hits.firstOrNull()
+                if (hit != null) routeTo(hit.point.lat, hit.point.lon, hit.name) else {
+                    setRouteMessage(error ?: "No places found.")
+                }
+            }
+        }
     }
 
     private fun reloadService() {
@@ -363,6 +509,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncoming(intent: Intent?) {
+        if (intent == null) return
+        val shared = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }
+        val hint = MapsLink.parse(shared)
+        if (hint != null) {
+            applyDestination(hint)
+            return
+        }
         val uri = incomingUri(intent) ?: return
         importUri(uri)
     }
@@ -435,6 +592,7 @@ internal fun AcknowledgmentScreen(onContinue: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Color(0xFF101418))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -483,14 +641,22 @@ internal fun DriveScreen(
     snapshot: DriveSnapshot?,
     settings: DriveSettings,
     tracking: Boolean,
+    routeMessage: String? = null,
     onMode: (TravelMode) -> Unit,
     onStartStop: () -> Unit,
     onRecordStart: () -> Unit,
     onRecordStop: (String) -> Unit,
+    onSearch: (String, (List<PlaceHit>, String?) -> Unit) -> Unit = { _, done -> done(emptyList(), null) },
+    onPickPlace: (PlaceHit) -> Unit = {},
+    onClearRoute: () -> Unit = {},
+    onRetryMap: () -> Unit = {},
 ) {
     var recording by remember { mutableStateOf(false) }
     var rideName by remember { mutableStateOf("Evening ride") }
-    val next = snapshot?.nextCallout ?: if (tracking) "Listening" else "Ready"
+    var destination by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<PlaceHit>>(emptyList()) }
+    var searchNote by remember { mutableStateOf<String?>(null) }
+    val next = snapshot?.nextCallout ?: snapshot?.status ?: if (tracking) "Waiting for GPS" else "Ready"
     val distance = snapshot?.distanceToNextM?.let { UnitsFormat.distance(it, settings.units) } ?: "—"
     val speed = UnitsFormat.speed(snapshot?.speedMps ?: 0.0, settings.units)
     val limit = UnitsFormat.speedLimit(snapshot?.speedLimitKph, settings.units)
@@ -500,6 +666,54 @@ internal fun DriveScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = settings.mode == TravelMode.ROAD, onClick = { onMode(TravelMode.ROAD) }, label = { Text("Road") })
             FilterChip(selected = settings.mode == TravelMode.TRAIL, onClick = { onMode(TravelMode.TRAIL) }, label = { Text("Trail") })
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = destination,
+            onValueChange = { destination = it },
+            label = { Text("Destination") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                if (destination.isNotBlank()) {
+                    searchNote = "Searching…"
+                    onSearch(destination) { found, error ->
+                        hits = found
+                        searchNote = error
+                    }
+                }
+            }),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (destination.isNotBlank()) {
+                    searchNote = "Searching…"
+                    onSearch(destination) { found, error ->
+                        hits = found
+                        searchNote = error
+                    }
+                }
+            }) { Text("Search") }
+            if (snapshot?.routeName != null) {
+                OutlinedButton(onClick = onClearRoute) { Text("Clear route", color = Color(0xFFF4F1EA)) }
+            }
+        }
+        searchNote?.let { Text(it, color = Color(0xFFF0B429), fontSize = 15.sp) }
+        hits.forEach { hit ->
+            TextButton(onClick = {
+                hits = emptyList()
+                destination = hit.name
+                onPickPlace(hit)
+            }) {
+                Text(hit.name, color = Color(0xFFF4F1EA), fontSize = 15.sp)
+            }
+        }
+        routeMessage?.let { Text(it, color = Color(0xFFD5Dbe3), fontSize = 16.sp) }
+        if (snapshot?.mapState == net.akadventure.bendcast.core.model.MapLoadState.FAILED) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onRetryMap) { Text("Retry map download", color = Color(0xFFF4F1EA)) }
         }
         Spacer(Modifier.height(16.dp))
         if (!noTrail) {
@@ -573,6 +787,8 @@ internal fun DriveScreen(
         }
         Spacer(Modifier.height(16.dp))
         Text("Map data © OpenStreetMap contributors", color = Color(0xFF9AA3AD), fontSize = 13.sp)
+        Text("Search © OpenStreetMap Nominatim. Routes © OSRM / FOSSGIS.", color = Color(0xFF9AA3AD), fontSize = 13.sp)
+        Text("Fix the map: openstreetmap.org/fixthemap", color = Color(0xFF9AA3AD), fontSize = 13.sp)
     }
 }
 
@@ -582,6 +798,7 @@ internal fun LibraryScreen(
     message: String?,
     onImport: () -> Unit,
     onFollow: (String, Boolean) -> Unit,
+    onRouteTrack: (String) -> Unit = {},
     onExport: (net.akadventure.bendcast.core.model.SavedTrack) -> Unit,
     onDelete: (String) -> Unit,
     onDeleteWaypoint: (String) -> Unit,
@@ -607,6 +824,9 @@ internal fun LibraryScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { onFollow(track.id, false) }) { Text("Follow") }
                 TextButton(onClick = { onFollow(track.id, true) }) { Text("Reverse") }
+                TextButton(onClick = { onRouteTrack(track.id) }) { Text("Use as route") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { onExport(track) }) { Text("Export") }
                 TextButton(onClick = { onDelete(track.id) }) { Text("Delete") }
             }
@@ -632,6 +852,7 @@ internal fun SettingsScreen(
     currentVoiceLabel: String,
     voicesReady: Boolean,
     versionName: String,
+    diagnostics: DriveDiagnostics? = null,
     updateStatus: String?,
     onChange: (DriveSettings) -> Unit,
     onPreview: () -> Unit,
@@ -642,6 +863,14 @@ internal fun SettingsScreen(
     updateReady: Boolean,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Diagnostics", color = Color(0xFFF4F1EA), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        val diag = diagnostics
+        Text("GPS fix age: ${diag?.fixAgeMs?.let { "${it / 1000.0} s" } ?: "—"}", color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+        Text("Matched road: ${diag?.roadName ?: "—"}", color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+        Text("Loaded roads: ${diag?.roadCount ?: 0}", color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+        Text("Last callout: ${diag?.lastCallout ?: "—"}", color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+        Text("Last error: ${diag?.lastError ?: "—"}", color = Color(0xFFD5Dbe3), fontSize = 16.sp)
+        Spacer(Modifier.height(12.dp))
         Text("Updates", color = Color(0xFFF4F1EA), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text("Version $versionName", color = Color(0xFFD5Dbe3), fontSize = 18.sp)
         updateStatus?.let { Text(it, color = Color(0xFFF0B429), fontSize = 16.sp) }
@@ -717,6 +946,7 @@ internal fun SettingsScreen(
             FilterChip(selected = settings.audioFocus == AudioFocusMode.DUCK, onClick = { onChange(settings.copy(audioFocus = AudioFocusMode.DUCK)) }, label = { Text("Duck") })
         }
         Toggle("Corners", settings.alerts.corners) { onChange(settings.copy(alerts = settings.alerts.copy(corners = it))) }
+        Toggle("Route turns", settings.alerts.turns) { onChange(settings.copy(alerts = settings.alerts.copy(turns = it))) }
         Toggle("Surface changes", settings.alerts.surfaces) { onChange(settings.copy(alerts = settings.alerts.copy(surfaces = it))) }
         Toggle("Speed bumps", settings.alerts.bumps) { onChange(settings.copy(alerts = settings.alerts.copy(bumps = it))) }
         Toggle("Speed cameras", settings.alerts.cameras) { onChange(settings.copy(alerts = settings.alerts.copy(cameras = it))) }
@@ -724,6 +954,7 @@ internal fun SettingsScreen(
         Toggle("Waypoints", settings.alerts.waypoints) { onChange(settings.copy(alerts = settings.alerts.copy(waypoints = it))) }
         Spacer(Modifier.height(12.dp))
         Text("Map data © OpenStreetMap contributors", color = Color(0xFF9AA3AD))
+        Text("Search uses Nominatim. Routes use OSRM. openstreetmap.org/fixthemap", color = Color(0xFF9AA3AD), fontSize = 13.sp)
     }
 }
 
